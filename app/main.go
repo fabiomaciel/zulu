@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 )
 
 // Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
@@ -30,18 +31,53 @@ func main() {
 			os.Exit(1)
 		}
 
-		go handleConnection(err, conn)
+		go handleConnection(conn)
 	}
 }
 
-func handleConnection(err error, conn net.Conn) {
+func handleConnection(conn net.Conn) {
 
 	buf := make([]byte, 1024)
 	for {
-		_, err := conn.Read(buf)
+		buffer_size, err := conn.Read(buf)
 		if err != nil {
 			break
 		}
-		conn.Write([]byte("+PONG\r\n"))
+		line := strings.Split(string(buf[:buffer_size]), "\r\n")
+
+		//elements_number := line[0]
+		//command_size := line[1]
+
+		command := line[2]
+		command = cleanCommand(command)
+
+		var args []string
+		if len(line) > 3 {
+			args = line[3:]
+		}
+
+		switch command {
+		case "QUIT":
+			conn.Close()
+			return
+		case "ECHO":
+			if len(args) < 1 {
+				conn.Write([]byte("-ERR wrong number of arguments for 'echo' command\r\n"))
+			} else {
+				resp := fmt.Sprintf("%s\r\n%s\r\n", args[0], args[1])
+				conn.Write([]byte(resp))
+			}
+		default:
+			conn.Write([]byte("+PONG\r\n"))
+		}
+
 	}
+}
+
+func cleanCommand(command string) string {
+	command = strings.TrimSpace(command)
+	command = strings.ToUpper(command)
+	command = strings.NewReplacer("\r", "", "\n", "").Replace(command)
+
+	return command
 }
