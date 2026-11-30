@@ -28,5 +28,5 @@ func main() {
 		os.Exit(1)
 	}
 
-	conn.Write([]byte("PONG"))
+	conn.Write([]byte("+PONG\r\n"))
 }
