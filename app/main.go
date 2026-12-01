@@ -112,7 +112,7 @@ func lrange(input bulkArray, writer ResponseWriter) {
 	list := []string{}
 
 	if present {
-		list = item.value[input.args[1].int() : min(input.args[2].int(), len(input.args))+1]
+		list = item.value[input.args[1].int():min(input.args[2].int()+1, len(item.value))]
 	}
 
 	writer.array(list)
