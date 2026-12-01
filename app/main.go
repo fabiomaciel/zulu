@@ -13,13 +13,24 @@ import (
 var _ = net.Listen
 var _ = os.Exit
 
-type cacheItem struct {
-	value     string
+type itemProperties struct {
 	timestamp int64
 	expires   int64
 }
+type cacheItem struct {
+	value      string
+	properties itemProperties
+}
 
-var cache = make(map[string]cacheItem)
+type listItem struct {
+	size       int
+	value      []string
+	properties itemProperties
+}
+
+var cacheStr = make(map[string]cacheItem)
+
+var cacheList = make(map[string]listItem)
 
 func main() {
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
@@ -70,8 +81,10 @@ func handleConnection(conn net.Conn) {
 			setItem(input, writer)
 		case "GET":
 			getItem(input, writer)
+		case "RPUSH":
+			rpush(input, writer)
 		default:
-			writer.wrongTypeOfArgsError()
+			writer.wrongNumberOfArgsError()
 		}
 
 	}
@@ -86,17 +99,44 @@ func echo(input bulkArray, writer ResponseWriter) {
 	}
 }
 
+func rpush(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 2 {
+		writer.wrongNumberOfArgsError()
+		return
+	}
+
+	item, present := cacheList[input.args[0].value]
+
+	if !present {
+		item = listItem{
+			size:  0,
+			value: []string{},
+			properties: itemProperties{
+				timestamp: time.Now().Unix(),
+			},
+		}
+	}
+
+	item.value = append(item.value, input.args[1].value)
+	item.size = len(item.value)
+
+	cacheList[input.args[0].value] = item
+
+	writer.int(item.size)
+
+}
+
 func getItem(input bulkArray, writer ResponseWriter) {
 	if len(input.args) < 1 {
-		writer.wrongTypeOfArgsError()
+		writer.wrongNumberOfArgsError()
 	} else {
-		item, present := cache[input.args[0].value]
+		item, present := cacheStr[input.args[0].value]
 		if !present {
 			writer.null()
 		} else {
 			now := time.Now().UnixMilli()
-			if item.expires != 0 && item.expires < now {
-				delete(cache, item.value)
+			if item.properties.expires != 0 && item.properties.expires < now {
+				delete(cacheStr, input.args[0].value)
 				writer.null()
 			} else {
 				writer.write(parseResponse(item.value))
@@ -107,16 +147,18 @@ func getItem(input bulkArray, writer ResponseWriter) {
 
 func setItem(input bulkArray, writer ResponseWriter) {
 	if len(input.args) < 2 {
-		writer.wrongTypeOfArgsError()
+		writer.wrongNumberOfArgsError()
 	} else {
 		item := cacheItem{
-			value:     input.args[1].value,
-			timestamp: time.Now().UnixMilli(),
+			value: input.args[1].value,
+			properties: itemProperties{
+				timestamp: time.Now().UnixMilli(),
+			},
 		}
 
 		item = handleSetOptions(input, writer, item)
 
-		cache[input.args[0].value] = item
+		cacheStr[input.args[0].value] = item
 		writer.ok()
 	}
 }
@@ -129,18 +171,18 @@ func handleSetOptions(input bulkArray, writer ResponseWriter, item cacheItem) ca
 			if cleanCommand(args[i].value) == "PX" {
 				exp, err := strconv.ParseInt(args[i+1].value, 10, 64)
 				if err != nil {
-					writer.wrongTypeOfArgsError()
+					writer.wrongNumberOfArgsError()
 				}
-				item.expires = item.timestamp + exp
+				item.properties.expires = item.properties.timestamp + exp
 				return item
 			}
 
 			if cleanCommand(args[i].value) == "EX" {
 				exp, err := strconv.ParseInt(args[i+1].value, 10, 64)
 				if err != nil {
-					writer.wrongTypeOfArgsError()
+					writer.wrongNumberOfArgsError()
 				}
-				item.expires = item.timestamp + (exp * 1000)
+				item.properties.expires = item.properties.timestamp + (exp * 1000)
 				return item
 			}
 		}
@@ -160,6 +202,10 @@ func (r ResponseWriter) write(response string) {
 	r.conn.Write([]byte(response))
 }
 
+func (r ResponseWriter) int(response int) {
+	r.write(parseIntegerResponse(strconv.Itoa(response)))
+}
+
 func (r ResponseWriter) simple(response string) {
 	r.write(parseResponseSimpleString(response))
 }
@@ -176,8 +222,8 @@ func (r ResponseWriter) null() {
 	r.write(parseNullResponse())
 }
 
-func (r ResponseWriter) wrongTypeOfArgsError() {
-	r.writeSimpleError("ERR wrong number of arguments for 'set' command")
+func (r ResponseWriter) wrongNumberOfArgsError() {
+	r.writeSimpleError("ERR wrong number of arguments for command")
 }
 
 func cleanCommand(command string) string {
@@ -251,5 +297,9 @@ func parseResponseSimpleStringError(response string) string {
 }
 
 func parseNullResponse() string {
-	return fmt.Sprint("$-1\r\n")
+	return "$-1\r\n"
+}
+
+func parseIntegerResponse(response string) string {
+	return fmt.Sprintf(":%s\r\n", response)
 }
