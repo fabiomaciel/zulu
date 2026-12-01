@@ -117,10 +117,15 @@ func rpush(input bulkArray, writer ResponseWriter) {
 		}
 	}
 
-	item.value = append(item.value, input.args[1].value)
-	item.size = len(item.value)
+	elements := input.args[1:]
 
-	cacheList[input.args[0].value] = item
+	for i := 0; i < len(elements); i++ {
+
+		item.value = append(item.value, elements[i].value)
+		item.size = len(item.value)
+
+		cacheList[input.args[0].value] = item
+	}
 
 	writer.int(item.size)
 
