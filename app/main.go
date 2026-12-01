@@ -109,9 +109,10 @@ func blpop(input bulkArray, writer ResponseWriter) {
 
 	now := time.Now().UnixNano()
 	timeout := int64(0)
-	if len(input.args) > 1 && timeout != 0 {
-		timeout, _ = strconv.ParseInt(input.args[1].value, 10, 64)
-		timeout = now + (timeout * time.Second.Nanoseconds())
+	if len(input.args) > 1 && input.args[1].value != "0" {
+		converted, _ := strconv.ParseFloat(input.args[1].value, 64)
+		converted = converted * float64(time.Second)
+		timeout = now + int64(converted)
 	}
 
 	var item listItem
@@ -121,7 +122,7 @@ func blpop(input bulkArray, writer ResponseWriter) {
 		now = time.Now().UnixNano()
 		if len(item.list) < 1 {
 			if now > timeout && timeout != 0 {
-				writer.null()
+				writer.nullArray()
 				return
 			}
 			time.Sleep(1 * time.Second)
@@ -393,6 +394,10 @@ func (r ResponseWriter) null() {
 	r.write(parseNullResponse())
 }
 
+func (r ResponseWriter) nullArray() {
+	r.write(parseNullArray())
+}
+
 func (r ResponseWriter) wrongNumberOfArgsError() {
 	r.writeSimpleError("ERR wrong number of arguments for command")
 }
@@ -474,6 +479,10 @@ func parseResponseSimpleStringError(response string) string {
 
 func parseNullResponse() string {
 	return "$-1\r\n"
+}
+
+func parseNullArray() string {
+	return "*-1\r\n"
 }
 
 func parseArray(list []string) string {
