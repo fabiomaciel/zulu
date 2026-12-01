@@ -92,11 +92,54 @@ func handleConnection(conn net.Conn) {
 			llen(input, writer)
 		case "LPOP":
 			lpop(input, writer)
+		case "BLPOP":
+			blpop(input, writer)
 		default:
 			writer.wrongNumberOfArgsError()
 		}
 
 	}
+}
+
+func blpop(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 1 {
+		writer.wrongNumberOfArgsError()
+		return
+	}
+
+	now := time.Now().UnixNano()
+	timeout := int64(0)
+	if len(input.args) > 1 && timeout != 0 {
+		timeout, _ = strconv.ParseInt(input.args[1].value, 10, 64)
+		timeout = now + (timeout * time.Second.Nanoseconds())
+	}
+
+	var item listItem
+
+	for {
+		item, _ = cacheList[input.args[0].value]
+		now = time.Now().UnixNano()
+		if len(item.list) < 1 {
+			if now > timeout && timeout != 0 {
+				writer.null()
+				return
+			}
+			time.Sleep(1 * time.Second)
+			continue
+		}
+		break
+	}
+
+	element := ""
+
+	element = item.list[0]
+	item.list = item.list[1:]
+	item.size = item.size - 1
+
+	cacheList[input.args[0].value] = item
+
+	writer.array([]string{input.args[0].value, element})
+
 }
 
 func lpop(input bulkArray, writer ResponseWriter) {
