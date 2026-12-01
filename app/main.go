@@ -6,13 +6,20 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
 var _ = net.Listen
 var _ = os.Exit
 
-var cache = make(map[string]string)
+type cacheItem struct {
+	value     string
+	timestamp int64
+	expires   int64
+}
+
+var cache = make(map[string]cacheItem)
 
 func main() {
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
@@ -58,35 +65,87 @@ func handleConnection(conn net.Conn) {
 			conn.Close()
 			return
 		case "ECHO":
-			if len(input.args) < 1 {
-				writer.write("-ERR wrong number of arguments for 'echo' command\r\n")
-			} else {
-				resp := parseResponse(input.args[0].value)
-				writer.write(resp)
-			}
+			echo(input, writer)
 		case "SET":
-			if len(input.args) < 2 {
-				writer.wrongTypeOfArgsError()
-			} else {
-				cache[input.args[0].value] = input.args[1].value
-				writer.write(parseResponseSimpleString("OK"))
-			}
+			setItem(input, writer)
 		case "GET":
-			if len(input.args) < 1 {
-				writer.wrongTypeOfArgsError()
-			} else {
-				value, present := cache[input.args[0].value]
-				if !present {
-					writer.writeNull()
-				} else {
-					writer.write(parseResponse(value))
-				}
-			}
+			getItem(input, writer)
 		default:
 			writer.wrongTypeOfArgsError()
 		}
 
 	}
+}
+
+func echo(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 1 {
+		writer.write("-ERR wrong number of arguments for 'echo' command\r\n")
+	} else {
+		resp := parseResponse(input.args[0].value)
+		writer.write(resp)
+	}
+}
+
+func getItem(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 1 {
+		writer.wrongTypeOfArgsError()
+	} else {
+		item, present := cache[input.args[0].value]
+		if !present {
+			writer.null()
+		} else {
+			now := time.Now().UnixMilli()
+			if item.expires != 0 && item.expires < now {
+				delete(cache, item.value)
+				writer.null()
+			} else {
+				writer.write(parseResponse(item.value))
+			}
+		}
+	}
+}
+
+func setItem(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 2 {
+		writer.wrongTypeOfArgsError()
+	} else {
+		item := cacheItem{
+			value:     input.args[1].value,
+			timestamp: time.Now().UnixMilli(),
+		}
+
+		item = handleSetOptions(input, writer, item)
+
+		cache[input.args[0].value] = item
+		writer.ok()
+	}
+}
+
+func handleSetOptions(input bulkArray, writer ResponseWriter, item cacheItem) cacheItem {
+	if len(input.args) > 2 {
+		args := input.args[2:]
+
+		for i := 0; i < len(args); i++ {
+			if cleanCommand(args[i].value) == "PX" {
+				exp, err := strconv.ParseInt(args[i+1].value, 10, 64)
+				if err != nil {
+					writer.wrongTypeOfArgsError()
+				}
+				item.expires = item.timestamp + exp
+				return item
+			}
+
+			if cleanCommand(args[i].value) == "EX" {
+				exp, err := strconv.ParseInt(args[i+1].value, 10, 64)
+				if err != nil {
+					writer.wrongTypeOfArgsError()
+				}
+				item.expires = item.timestamp + (exp * 1000)
+				return item
+			}
+		}
+	}
+	return item
 }
 
 type ResponseWriter struct {
@@ -105,11 +164,15 @@ func (r ResponseWriter) simple(response string) {
 	r.write(parseResponseSimpleString(response))
 }
 
+func (r ResponseWriter) ok() {
+	r.write(parseResponseSimpleString("OK"))
+}
+
 func (r ResponseWriter) writeSimpleError(response string) {
 	r.write(parseResponseSimpleStringError(response))
 }
 
-func (r ResponseWriter) writeNull() {
+func (r ResponseWriter) null() {
 	r.write(parseNullResponse())
 }
 
