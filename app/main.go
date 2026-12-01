@@ -83,6 +83,8 @@ func handleConnection(conn net.Conn) {
 			getItem(input, writer)
 		case "RPUSH":
 			rpush(input, writer)
+		case "LRANGE":
+			lrange(input, writer)
 		default:
 			writer.wrongNumberOfArgsError()
 		}
@@ -97,6 +99,23 @@ func echo(input bulkArray, writer ResponseWriter) {
 		resp := parseResponse(input.args[0].value)
 		writer.write(resp)
 	}
+}
+
+func lrange(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 3 {
+		writer.wrongNumberOfArgsError()
+		return
+	}
+
+	item, present := cacheList[input.args[0].value]
+
+	list := []string{}
+
+	if present {
+		list = item.value[input.args[1].int() : min(input.args[2].int(), len(input.args))+1]
+	}
+
+	writer.array(list)
 }
 
 func rpush(input bulkArray, writer ResponseWriter) {
@@ -219,6 +238,10 @@ func (r ResponseWriter) ok() {
 	r.write(parseResponseSimpleString("OK"))
 }
 
+func (r ResponseWriter) array(list []string) {
+	r.write(parseArray(list))
+}
+
 func (r ResponseWriter) writeSimpleError(response string) {
 	r.write(parseResponseSimpleStringError(response))
 }
@@ -248,6 +271,11 @@ type bulkArray struct {
 type bulkElement struct {
 	size  int
 	value string
+}
+
+func (element bulkElement) int() int {
+	value, _ := strconv.Atoi(element.value)
+	return value
 }
 
 func parseCommand(commandBuffer []byte, bufferSize int) bulkArray {
@@ -303,6 +331,14 @@ func parseResponseSimpleStringError(response string) string {
 
 func parseNullResponse() string {
 	return "$-1\r\n"
+}
+
+func parseArray(list []string) string {
+	response := fmt.Sprintf("*%d\r\n", len(list))
+	for _, item := range list {
+		response = fmt.Sprintf("%s$%d\r\n%s\r\n", response, len(item), item)
+	}
+	return response
 }
 
 func parseIntegerResponse(response string) string {
