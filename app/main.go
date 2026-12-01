@@ -25,7 +25,7 @@ type cacheItem struct {
 
 type listItem struct {
 	size       int
-	value      []string
+	list       []string
 	properties itemProperties
 }
 
@@ -90,11 +90,34 @@ func handleConnection(conn net.Conn) {
 			lrange(input, writer)
 		case "LLEN":
 			llen(input, writer)
+		case "LPOP":
+			lpop(input, writer)
 		default:
 			writer.wrongNumberOfArgsError()
 		}
 
 	}
+}
+
+func lpop(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 1 {
+		writer.wrongNumberOfArgsError()
+		return
+	}
+
+	item, _ := cacheList[input.args[0].value]
+
+	element := ""
+	if len(item.list) > 0 {
+
+		element = item.list[0]
+		item.list = item.list[1:]
+		item.size = item.size - 1
+
+		cacheList[input.args[0].value] = item
+	}
+
+	writer.response(element)
 }
 
 func llen(input bulkArray, writer ResponseWriter) {
@@ -105,15 +128,14 @@ func llen(input bulkArray, writer ResponseWriter) {
 
 	item, _ := cacheList[input.args[0].value]
 
-	writer.int(len(item.value))
+	writer.int(len(item.list))
 }
 
 func echo(input bulkArray, writer ResponseWriter) {
 	if len(input.args) < 1 {
 		writer.write("-ERR wrong number of arguments for 'echo' command\r\n")
 	} else {
-		resp := parseResponse(input.args[0].value)
-		writer.write(resp)
+		writer.response(input.args[0].value)
 	}
 }
 
@@ -130,17 +152,17 @@ func lrange(input bulkArray, writer ResponseWriter) {
 	if present {
 		begin := input.args[1].int()
 		if begin < 0 {
-			begin = (len(item.value)) + begin
+			begin = (len(item.list)) + begin
 			begin = max(0, begin)
 		}
 
 		end := input.args[2].int()
 		if end < 0 {
-			end = (len(item.value)) + end
+			end = (len(item.list)) + end
 		}
-		end = min(end+1, len(item.value))
+		end = min(end+1, len(item.list))
 
-		list = item.value[begin:end]
+		list = item.list[begin:end]
 	}
 
 	writer.array(list)
@@ -156,8 +178,8 @@ func lpush(input bulkArray, writer ResponseWriter) {
 
 	if !present {
 		item = listItem{
-			size:  0,
-			value: []string{},
+			size: 0,
+			list: []string{},
 			properties: itemProperties{
 				timestamp: time.Now().Unix(),
 			},
@@ -168,8 +190,8 @@ func lpush(input bulkArray, writer ResponseWriter) {
 
 	for i := 0; i < len(elements); i++ {
 
-		item.value = slices.Insert(item.value, 0, elements[i].value)
-		item.size = len(item.value)
+		item.list = slices.Insert(item.list, 0, elements[i].value)
+		item.size = len(item.list)
 
 		cacheList[input.args[0].value] = item
 	}
@@ -188,8 +210,8 @@ func rpush(input bulkArray, writer ResponseWriter) {
 
 	if !present {
 		item = listItem{
-			size:  0,
-			value: []string{},
+			size: 0,
+			list: []string{},
 			properties: itemProperties{
 				timestamp: time.Now().Unix(),
 			},
@@ -200,8 +222,8 @@ func rpush(input bulkArray, writer ResponseWriter) {
 
 	for i := 0; i < len(elements); i++ {
 
-		item.value = append(item.value, elements[i].value)
-		item.size = len(item.value)
+		item.list = append(item.list, elements[i].value)
+		item.size = len(item.list)
 
 		cacheList[input.args[0].value] = item
 	}
@@ -288,6 +310,10 @@ func (r ResponseWriter) write(response string) {
 
 func (r ResponseWriter) int(response int) {
 	r.write(parseIntegerResponse(strconv.Itoa(response)))
+}
+
+func (r ResponseWriter) response(response string) {
+	r.write(parseResponse(response))
 }
 
 func (r ResponseWriter) simple(response string) {
