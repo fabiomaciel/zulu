@@ -107,17 +107,31 @@ func lpop(input bulkArray, writer ResponseWriter) {
 
 	item, _ := cacheList[input.args[0].value]
 
-	element := ""
-	if len(item.list) > 0 {
-
-		element = item.list[0]
-		item.list = item.list[1:]
-		item.size = item.size - 1
-
-		cacheList[input.args[0].value] = item
+	response := []string{}
+	size := 1
+	if len(input.args) > 1 {
+		size, _ = strconv.Atoi(input.args[1].value)
+		size = min(size, len(item.list))
 	}
 
-	writer.response(element)
+	element := ""
+	for i := 0; i < size; i++ {
+
+		if len(item.list) > 0 {
+
+			element = item.list[0]
+			item.list = item.list[1:]
+			item.size = item.size - 1
+
+			cacheList[input.args[0].value] = item
+		}
+		response = append(response, element)
+	}
+	if size <= 1 {
+		writer.response(element)
+	} else {
+		writer.array(response)
+	}
 }
 
 func llen(input bulkArray, writer ResponseWriter) {
