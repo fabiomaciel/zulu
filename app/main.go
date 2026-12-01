@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,6 +84,8 @@ func handleConnection(conn net.Conn) {
 			getItem(input, writer)
 		case "RPUSH":
 			rpush(input, writer)
+		case "LPUSH":
+			lpush(input, writer)
 		case "LRANGE":
 			lrange(input, writer)
 		default:
@@ -128,6 +131,38 @@ func lrange(input bulkArray, writer ResponseWriter) {
 	}
 
 	writer.array(list)
+}
+
+func lpush(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 2 {
+		writer.wrongNumberOfArgsError()
+		return
+	}
+
+	item, present := cacheList[input.args[0].value]
+
+	if !present {
+		item = listItem{
+			size:  0,
+			value: []string{},
+			properties: itemProperties{
+				timestamp: time.Now().Unix(),
+			},
+		}
+	}
+
+	elements := input.args[1:]
+
+	for i := 0; i < len(elements); i++ {
+
+		item.value = slices.Insert(item.value, 0, elements[i].value)
+		item.size = len(item.value)
+
+		cacheList[input.args[0].value] = item
+	}
+
+	writer.int(item.size)
+
 }
 
 func rpush(input bulkArray, writer ResponseWriter) {
