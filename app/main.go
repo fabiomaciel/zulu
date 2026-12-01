@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 )
 
 // Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
 var _ = net.Listen
 var _ = os.Exit
+
+var cache = make(map[string]string)
 
 func main() {
 	// You can use print statements as follows for debugging, they'll be visible when running tests.
@@ -25,6 +28,7 @@ func main() {
 	//wait for accept new connections
 	//each connection dispatch to go routine to threat commands
 	for {
+		//this code is blocking
 		conn, err := l.Accept()
 		if err != nil {
 			fmt.Println("Error accepting connection: ", err.Error())
@@ -37,41 +41,80 @@ func main() {
 
 func handleConnection(conn net.Conn) {
 
+	writer := createResponseWriter(conn)
 	buf := make([]byte, 1024)
 	for {
-		buffer_size, err := conn.Read(buf)
+		bufferSize, err := conn.Read(buf)
 		if err != nil {
 			break
 		}
-		line := strings.Split(string(buf[:buffer_size]), "\r\n")
 
-		//elements_number := line[0]
-		//command_size := line[1]
+		input := parseCommand(buf, bufferSize)
 
-		command := line[2]
-		command = cleanCommand(command)
-
-		var args []string
-		if len(line) > 3 {
-			args = line[3:]
-		}
-
-		switch command {
+		switch input.command.value {
+		case "PING":
+			writer.simple("PONG")
 		case "QUIT":
 			conn.Close()
 			return
 		case "ECHO":
-			if len(args) < 1 {
-				conn.Write([]byte("-ERR wrong number of arguments for 'echo' command\r\n"))
+			if len(input.args) < 1 {
+				writer.write("-ERR wrong number of arguments for 'echo' command\r\n")
 			} else {
-				resp := fmt.Sprintf("%s\r\n%s\r\n", args[0], args[1])
-				conn.Write([]byte(resp))
+				resp := parseResponse(input.args[0].value)
+				writer.write(resp)
+			}
+		case "SET":
+			if len(input.args) < 2 {
+				writer.wrongTypeOfArgsError()
+			} else {
+				cache[input.args[0].value] = input.args[1].value
+				writer.write(parseResponseSimpleString("OK"))
+			}
+		case "GET":
+			if len(input.args) < 1 {
+				writer.wrongTypeOfArgsError()
+			} else {
+				value, present := cache[input.args[0].value]
+				if !present {
+					writer.writeNull()
+				} else {
+					writer.write(parseResponse(value))
+				}
 			}
 		default:
-			conn.Write([]byte("+PONG\r\n"))
+			writer.wrongTypeOfArgsError()
 		}
 
 	}
+}
+
+type ResponseWriter struct {
+	conn net.Conn
+}
+
+func createResponseWriter(conn net.Conn) ResponseWriter {
+	return ResponseWriter{conn}
+}
+
+func (r ResponseWriter) write(response string) {
+	r.conn.Write([]byte(response))
+}
+
+func (r ResponseWriter) simple(response string) {
+	r.write(parseResponseSimpleString(response))
+}
+
+func (r ResponseWriter) writeSimpleError(response string) {
+	r.write(parseResponseSimpleStringError(response))
+}
+
+func (r ResponseWriter) writeNull() {
+	r.write(parseNullResponse())
+}
+
+func (r ResponseWriter) wrongTypeOfArgsError() {
+	r.writeSimpleError("ERR wrong number of arguments for 'set' command")
 }
 
 func cleanCommand(command string) string {
@@ -80,4 +123,70 @@ func cleanCommand(command string) string {
 	command = strings.NewReplacer("\r", "", "\n", "").Replace(command)
 
 	return command
+}
+
+type bulkArray struct {
+	size    int
+	command bulkElement
+	args    []bulkElement
+}
+
+type bulkElement struct {
+	size  int
+	value string
+}
+
+func parseCommand(commandBuffer []byte, bufferSize int) bulkArray {
+	line := strings.Split(string(commandBuffer[:bufferSize]), "\r\n")
+
+	var input bulkArray
+
+	input.size, _ = getArraySize(line[0])
+	input.command.size, _ = getElementSize(line[1])
+
+	input.command.value = cleanCommand(line[2])
+
+	if input.size > 1 {
+		args := line[3 : input.size*2+1]
+		input.args = make([]bulkElement, input.size-1)
+		argCount := 0
+		for i, value := range args {
+			if i%2 == 0 {
+				input.args[argCount].size, _ = getElementSize(value)
+			} else {
+				input.args[argCount].value = value
+				argCount++
+			}
+		}
+	}
+
+	return input
+}
+
+func getArraySize(size string) (int, error) {
+	return getSize(size, "*")
+}
+
+func getElementSize(size string) (int, error) {
+	return getSize(size, "$")
+}
+
+func getSize(size string, replaceableString string) (int, error) {
+	return strconv.Atoi(strings.Replace(size, replaceableString, "", 1))
+}
+
+func parseResponse(response string) string {
+	return fmt.Sprintf("$%d\r\n%s\r\n", len(response), response)
+}
+
+func parseResponseSimpleString(response string) string {
+	return fmt.Sprintf("+%s\r\n", response)
+}
+
+func parseResponseSimpleStringError(response string) string {
+	return fmt.Sprintf("-%s\r\n", response)
+}
+
+func parseNullResponse() string {
+	return fmt.Sprint("$-1\r\n")
 }
