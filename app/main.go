@@ -88,11 +88,24 @@ func handleConnection(conn net.Conn) {
 			lpush(input, writer)
 		case "LRANGE":
 			lrange(input, writer)
+		case "LLEN":
+			llen(input, writer)
 		default:
 			writer.wrongNumberOfArgsError()
 		}
 
 	}
+}
+
+func llen(input bulkArray, writer ResponseWriter) {
+	if len(input.args) < 1 {
+		writer.wrongNumberOfArgsError()
+		return
+	}
+
+	item, _ := cacheList[input.args[0].value]
+
+	writer.int(len(item.value))
 }
 
 func echo(input bulkArray, writer ResponseWriter) {
