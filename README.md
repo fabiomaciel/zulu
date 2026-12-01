@@ -3,9 +3,10 @@
 # Zulu
 
 Zulu é um clone do [Redis](https://redis.io) escrito em Go, open source e feito com
-propósito de aprendizado. O objetivo é entender na prática como um banco de dados
-em memória funciona: o protocolo RESP, o modelo de concorrência, a expiração de
-chaves e, aos poucos, estruturas de dados mais complexas.
+propósito de aprendizado. O objetivo do projeto é duplo: estudar como implementar um
+clone do Redis — o protocolo RESP, o modelo de concorrência, a expiração de chaves e,
+aos poucos, estruturas de dados mais complexas — e, ao mesmo tempo, estudar a
+linguagem de programação Go na prática.
 
 O projeto nasceu a partir do desafio
 ["Build Your Own Redis" do CodeCrafters](https://codecrafters.io/challenges/redis),
